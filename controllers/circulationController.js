@@ -247,19 +247,46 @@ export const getDashboardStats = async (req, res) => {
         const totalBooks = await Book.countDocuments();
         const totalStudents = await User.countDocuments({ role: 'student', isActive: true });
         const activeIssues = await Transaction.countDocuments({ status: 'Issued' });
-        const fineAgg = await Transaction.aggregate([
+
+        // 1. Calculate Collected Fines (Revenue) - isFinePaid: TRUE
+        const collectedAgg = await Transaction.aggregate([
+            { $match: { isFinePaid: true, fine: { $gt: 0 } } },
+            { $group: { _id: null, total: { $sum: "$fine" } } }
+        ]);
+        const totalCollected = collectedAgg.length > 0 ? collectedAgg[0].total : 0;
+
+        // 2. Calculate Pending Fines (Due) - isFinePaid: FALSE
+        const pendingAgg = await Transaction.aggregate([
             { $match: { isFinePaid: false, fine: { $gt: 0 } } },
             { $group: { _id: null, total: { $sum: "$fine" } } }
         ]);
-        const totalFine = fineAgg.length > 0 ? fineAgg[0].total : 0;
+        const totalPending = pendingAgg.length > 0 ? pendingAgg[0].total : 0;
+
+        // Use whichever one you want to show, or sum them up
+        const totalFine = totalCollected; // Or totalPending, or (totalCollected + totalPending)
+
         const recentActivity = await Transaction.find().sort({ updatedAt: -1 }).limit(5).populate('student', 'name').populate('book', 'title');
+
         const deptStats = await Transaction.aggregate([
             { $lookup: { from: 'users', localField: 'student', foreignField: '_id', as: 'studentInfo' } },
             { $unwind: '$studentInfo' },
             { $group: { _id: '$studentInfo.department', count: { $sum: 1 } } }
         ]);
+
         const deptActivity = { labels: deptStats.map(d => d._id || 'Unknown'), data: deptStats.map(d => d.count) };
-        res.json({ totalBooks, totalStudents, activeIssues, totalFine, recentActivity, deptActivity });
+
+        // Send both values so frontend can choose
+        res.json({
+            totalBooks,
+            totalStudents,
+            activeIssues,
+            totalFine, // Currently set to Collected
+            totalCollected,
+            totalPending,
+            recentActivity,
+            deptActivity
+        });
+
     } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
