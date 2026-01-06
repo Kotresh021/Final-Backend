@@ -32,35 +32,32 @@ const generateUniqueCopies = async (bookId, isbn, startFrom, quantity) => {
     return copies;
 };
 
+
+
 // --- CREATE BOOK (Single) ---
 export const createBook = async (req, res) => {
     try {
-        const { title, author, isbn, department, quantity } = req.body;
+        // ✅ Receive image and category from frontend
+        const { title, author, isbn, department, quantity, publisher, category, image } = req.body;
 
-        // 1. Validate Department
         const validDept = await Department.findOne({ code: department });
-        if (!validDept) {
-            return res.status(400).json({ message: `Invalid Department Code: '${department}'` });
-        }
+        if (!validDept) return res.status(400).json({ message: `Invalid Department Code: '${department}'` });
 
-        // 2. Check if ISBN exists
         const existingBook = await Book.findOne({ isbn });
         if (existingBook) return res.status(400).json({ message: "Book with this ISBN already exists" });
 
-        // 3. Create Book
         const newBook = new Book({
             title, author, isbn, department,
-            totalCopies: quantity, availableCopies: quantity
+            publisher,
+            category, // ✅ Saved
+            image,    // ✅ Saved
+            totalCopies: quantity,
+            availableCopies: quantity
         });
         await newBook.save();
 
-        // 4. Generate Copies (Safe Check)
-        // Even for new books, we use the safe generator just in case of orphan data
         const copies = await generateUniqueCopies(newBook._id, isbn, 0, quantity);
-
-        if (copies.length > 0) {
-            await BookCopy.insertMany(copies);
-        }
+        if (copies.length > 0) await BookCopy.insertMany(copies);
 
         res.status(201).json(newBook);
     } catch (error) {
@@ -81,12 +78,12 @@ export const getBooks = async (req, res) => {
 // --- UPDATE BOOK ---
 export const updateBook = async (req, res) => {
     try {
-        const { title, author, department } = req.body;
+        const { department } = req.body;
         if (department) {
             const validDept = await Department.findOne({ code: department });
             if (!validDept) return res.status(400).json({ message: "Invalid Department Code" });
         }
-
+        // Mongoose will automatically update any field sent in req.body that matches the schema (including image/category)
         const updatedBook = await Book.findByIdAndUpdate(req.params.id, req.body, { new: true });
         res.json(updatedBook);
     } catch (error) {
@@ -118,6 +115,95 @@ export const bulkDeleteBooks = async (req, res) => {
     } catch (error) {
         res.status(500).json({ message: "Bulk delete failed", error: error.message });
     }
+};
+
+// Handle JSON Bulk Import (Frontend parsed CSV)
+export const bulkImportBooksJSON = async (req, res) => {
+    const { books } = req.body;
+    if (!books || !Array.isArray(books)) return res.status(400).json({ message: "Invalid format" });
+
+    const report = { added: 0, updated: 0, errors: [] };
+    const allDepts = await Department.find();
+    const validDeptCodes = allDepts.map(d => d.code.toUpperCase());
+
+    for (const row of books) {
+        if (!row.isbn || !row.title) {
+            report.errors.push("Missing ISBN or Title");
+            continue;
+        }
+        if (row.department && !validDeptCodes.includes(row.department.toUpperCase())) {
+            report.errors.push(`ISBN ${row.isbn}: Invalid Dept '${row.department}'`);
+            continue;
+        }
+
+        try {
+            let book = await Book.findOne({ isbn: row.isbn });
+            let quantity = parseInt(row.quantity || 1);
+
+            // Handle Nulls explicitly for DB
+            const updateData = {
+                title: row.title,
+                author: row.author || null,
+                publisher: row.publisher || null,
+                category: row.category || null,
+                image: row.image || null,
+                price: row.price || null // Handle Price
+            };
+
+            if (book) {
+                // Update
+                Object.assign(book, updateData);
+                await book.save();
+                report.updated++;
+            } else {
+                // Create
+                book = new Book({
+                    ...updateData,
+                    isbn: row.isbn,
+                    department: row.department.toUpperCase(),
+                    totalCopies: 0,
+                    availableCopies: 0
+                });
+                await book.save();
+                report.added++;
+            }
+
+            // OPTIMIZED COPY GENERATION
+            if (quantity > 0) {
+                // 1. Fetch ALL existing copy numbers for this book to find max suffix
+                const existingCopies = await BookCopy.find({ book: book._id }).select('copyNumber');
+
+                let maxSuffix = 0;
+                existingCopies.forEach(c => {
+                    const parts = c.copyNumber.split('-');
+                    const suffix = parseInt(parts[parts.length - 1]);
+                    if (!isNaN(suffix) && suffix > maxSuffix) maxSuffix = suffix;
+                });
+
+                // 2. Generate new copies in memory starting from maxSuffix + 1
+                const newCopies = [];
+                for (let i = 1; i <= quantity; i++) {
+                    newCopies.push({
+                        book: book._id,
+                        copyNumber: `${book.isbn}-${maxSuffix + i}`,
+                        status: 'Available'
+                    });
+                }
+
+                // 3. Bulk Insert
+                if (newCopies.length > 0) {
+                    await BookCopy.insertMany(newCopies);
+                    book.totalCopies += newCopies.length;
+                    book.availableCopies += newCopies.length;
+                    await book.save();
+                }
+            }
+
+        } catch (err) {
+            report.errors.push(`ISBN ${row.isbn}: ${err.message}`);
+        }
+    }
+    res.json(report);
 };
 
 // --- UPLOAD CSV (Robust) ---

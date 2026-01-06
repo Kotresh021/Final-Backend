@@ -4,12 +4,13 @@ import {
     getBooks,
     updateBook,
     deleteBook,
-    uploadBookCSV,
-    bulkDeleteBooks, // Make sure this is imported
-    getBookCopies,
+    bulkDeleteBooks,
+    getBookCopies,      // <--- This was missing in your import
     addCopies,
     deleteCopy,
-    updateCopyStatus
+    updateCopyStatus,
+    bulkImportBooksJSON,
+    uploadBookCSV
 } from '../controllers/bookController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import multer from 'multer';
@@ -17,24 +18,27 @@ import multer from 'multer';
 const router = express.Router();
 const upload = multer({ dest: 'uploads/' });
 
-// --- PUBLIC ROUTES ---
-router.get('/', protect, getBooks); // Everyone can view books
+// --- PUBLIC/READ ROUTES ---
+router.get('/', protect, getBooks);
 
 // --- ADMIN / STAFF ROUTES ---
 router.post('/', protect, authorize('admin', 'staff'), createBook);
 router.put('/:id', protect, authorize('admin', 'staff'), updateBook);
-
-//Ensure these Delete routes exist and use the correct controller functions
 router.delete('/:id', protect, authorize('admin'), deleteBook);
 router.post('/bulk-delete', protect, authorize('admin'), bulkDeleteBooks);
 
 // --- COPY MANAGEMENT ---
+// This was the line causing the error
 router.get('/:bookId/copies', protect, getBookCopies);
+
 router.post('/copy', protect, authorize('admin', 'staff'), addCopies);
 router.delete('/copy/:id', protect, authorize('admin'), deleteCopy);
 router.put('/copy/:id', protect, authorize('admin', 'staff'), updateCopyStatus);
 
-// --- CSV UPLOAD ---
+// --- BULK IMPORT ---
+router.post('/bulk-import-json', protect, authorize('admin'), bulkImportBooksJSON);
+
+// --- LEGACY UPLOAD ---
 router.post('/upload', protect, authorize('admin'), upload.single('file'), uploadBookCSV);
 
 export default router;

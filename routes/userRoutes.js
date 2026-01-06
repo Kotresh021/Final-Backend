@@ -12,7 +12,8 @@ import {
     deleteUser,
     createAdmin,
     getAdmins,
-    resetStudentPassword
+    resetStudentPassword,
+    bulkImportStudentsJSON
 } from '../controllers/userController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 
@@ -36,4 +37,6 @@ router.delete('/:id', protect, authorize('admin'), deleteUser);
 router.post('/create-admin', protect, authorize('admin'), createAdmin);
 router.get('/admins', protect, authorize('admin'), getAdmins);
 router.put('/student/:id/reset-password', protect, authorize('admin'), resetStudentPassword);
+router.put('/bulk-update', protect, authorize('admin'), bulkStudentUpdate);
+router.post('/bulk-import-json', protect, authorize('admin'), bulkImportStudentsJSON);
 export default router;

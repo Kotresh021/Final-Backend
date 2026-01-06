@@ -40,7 +40,7 @@ const limiter = rateLimit({
 app.use('/api', limiter);
 
 // 3. Body Parser with Limit (Prevents DOS via large payloads)
-app.use(express.json({ limit: '10kb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // 4. Data Sanitization against NoSQL Injection
 app.use(mongoSanitize());

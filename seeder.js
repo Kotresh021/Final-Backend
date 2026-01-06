@@ -12,7 +12,7 @@ const createAdmin = async () => {
         console.log("✅ Connected to MongoDB Atlas...");
 
         // 1. Check if admin already exists
-        const existingAdmin = await User.findOne({ email: "veerkotresh@gmail.com" });
+        const existingAdmin = await User.findOne({ email: "mykotresh@gmail.com" });
         if (existingAdmin) {
             console.log("⚠️ Admin already exists!");
             process.exit();
@@ -25,16 +25,16 @@ const createAdmin = async () => {
         // 3. Create Admin
         const adminUser = new User({
             name: "Super Admin",
-            email: "admin@gmail.com",
+            email: "mykotresh@gmail.com",
             password: hashedPassword,
             role: "admin",
-            registerNumber: "ADMIN01", // Dummy value to pass validation
+            registerNumber: "ADMIN02", // Dummy value to pass validation
             department: "Library"      // Dummy value
         });
 
         await adminUser.save();
         console.log("🎉 SUCCESS! Admin Created.");
-        console.log("📧 Email: admin@gmail.com");
+        console.log("📧 Email: mykotresh@gmail.com");
         console.log("🔑 Password: 123456");
 
     } catch (error) {

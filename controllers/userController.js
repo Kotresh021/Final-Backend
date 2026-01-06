@@ -93,8 +93,86 @@ export const updateStudent = async (req, res) => {
     } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
+//Handle JSON Bulk Import for Students
+export const bulkImportStudentsJSON = async (req, res) => {
+    const { students } = req.body;
+    if (!students || !Array.isArray(students)) {
+        return res.status(400).json({ message: "Invalid data format. Expected an array." });
+    }
 
-// @desc    Upload CSV
+    const report = { added: 0, updated: 0, errors: [] };
+
+    // Get valid department codes for validation
+    const validDepts = await Department.find().select('code');
+    const validCodes = validDepts.map(d => d.code.toUpperCase());
+
+    for (const row of students) {
+        // validate required fields
+        if (!row.registerNumber || !row.name) {
+            report.errors.push("Skipped row: Missing Name or Register Number");
+            continue;
+        }
+
+        // Validate Department if provided
+        if (row.department && !validCodes.includes(row.department.toUpperCase())) {
+            report.errors.push(`RegNo ${row.registerNumber}: Invalid Dept Code '${row.department}'`);
+            continue;
+        }
+
+        try {
+            // Parse Date
+            const dateObj = row.dob ? new Date(row.dob) : null;
+
+            // Check if user exists
+            let user = await User.findOne({ registerNumber: row.registerNumber });
+
+            if (user) {
+                // UPDATE existing
+                user.name = row.name;
+                user.email = row.email;
+                user.phone = row.phone;
+                user.department = row.department;
+                user.semester = row.semester;
+                if (dateObj && !isNaN(dateObj)) user.dob = dateObj;
+                await user.save();
+                report.updated++;
+            } else {
+                // CREATE new
+                // Default Password Logic: DOB (DDMMYYYY) or 'password123'
+                let plainPassword = "password123";
+                if (dateObj && !isNaN(dateObj)) {
+                    const d = String(dateObj.getDate()).padStart(2, '0');
+                    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+                    const y = dateObj.getFullYear();
+                    plainPassword = `${d}${m}${y}`;
+                }
+
+                const salt = await bcrypt.genSalt(10);
+                const hashedPassword = await bcrypt.hash(plainPassword, salt);
+
+                await User.create({
+                    name: row.name,
+                    registerNumber: row.registerNumber,
+                    email: row.email,
+                    phone: row.phone,
+                    department: row.department,
+                    semester: row.semester,
+                    dob: dateObj,
+                    password: hashedPassword,
+                    role: 'student',
+                    isFirstLogin: true
+                });
+                report.added++;
+            }
+        } catch (err) {
+            report.errors.push(`RegNo ${row.registerNumber}: ${err.message}`);
+        }
+    }
+
+    res.json(report);
+};
+
+// @desc   Upload CSV
 export const uploadStudentCSV = async (req, res) => {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
 
